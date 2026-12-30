@@ -11,13 +11,15 @@
 
 </div>
 
+Stalemate is for anyone who runs Chainguard Checks. It matters most for teams whose checks are written or edited by coding agents.
+
 ## The problem
 
 A green check only says that the last command exited with 0. When a test runner's output goes through `tee` or `tail`, the shell reports the status of `tee`. The Chainguard Checks docs point out that neither `sh -e` nor `bash -e` sets `pipefail`. Coding agents make this change to keep logs short. One write-up shows a coding agent piping `npm test` into `tail` so that [75 failed checks exited 0](https://dev.to/ji_ai/claude-code-pipes-npm-test-to-tail-75-failed-checks-exited-0-3198). The same mistake kept a [required test job green on every commit](https://github.com/bobmatnyc/trusty-tools/issues/4614) and [hid failing tests in Cilium](https://github.com/cilium/cilium/issues/1626).
 
 Other mistakes are quieter. A `when.changed` pattern that starts with `/` never matches. A `workdir` that does not exist is created empty, so the check runs in a folder with nothing to test. `chainctl checks validate` accepts all of these, because each one is valid configuration.
 
-## What Stalemate does
+## What it does
 
 Stalemate is one Chainguard Check. On every pull request it does two things:
 
@@ -30,7 +32,7 @@ Stalemate is one Chainguard Check. On every pull request it does two things:
 | <img src="https://img.shields.io/badge/2-F59E0B?style=flat-square" alt="2"/> | **File, line and fix** | Every finding points at the YAML line or the script line, says what goes wrong and gives the fix. A person or a coding agent can apply it without asking. |
 | <img src="https://img.shields.io/badge/3-0F172A?style=flat-square" alt="3"/> | **One file, no network** | Copy one file. It needs no settings, no secrets and no network access. In a repository without `.chainguard/` it passes at once. |
 
-## What a finding looks like
+### What a finding looks like
 
 A coding agent moved the tests into `scripts/test.sh` and piped the output through `tail` to keep the log short. The test check stayed green while a test failed. Stalemate's output on that pull request:
 
@@ -48,7 +50,7 @@ Sabotage test: 5 runs in 0.1 seconds. Each run made one tool fail on purpose.
 
 On GitHub the same findings appear as annotations on the changed lines, with a summary table in the check's output.
 
-## How it works
+### How it works
 
 ```mermaid
 flowchart LR
@@ -71,7 +73,7 @@ flowchart LR
 5. For each tool it found, it runs the check again with that one tool failing and printing failure text such as `FAIL`. If the check still passes, the failure is lost. Stalemate confirms the matching finding or reports a new one.
 6. It prints the findings as annotations and a Markdown summary, then exits 1 if anything is an error.
 
-## Add it to your repository
+## How to add it
 
 **Requirements:** Chainguard Checks turned on for the repository (`chainctl develop init`) with the Chainguard App installed on it. Stalemate itself needs nothing else.
 
@@ -92,19 +94,9 @@ curl -fsSL https://raw.githubusercontent.com/zkdobby/stalemate/main/.chainguard/
 
 Run `chainctl checks validate .`, commit the file and open a pull request. It appears as `presubmit / stalemate / stalemate`. To block merges when it fails, make `Chainguard Checks (presubmit)` a required status check on your default branch.
 
-### What it can reach
+## What to change
 
-| | |
-|---|---|
-| Network | None. The file has no `network` key. |
-| Credentials | None. It uses no identity and no stored secret. |
-| Packages | `python-3.13`, `py3.13-pyyaml`, `git`, `bash` and `jq` from Wolfi. |
-| Files it reads | `.chainguard/`, the output of `git ls-files` and the shell scripts your checks run. |
-| What it runs | Your checks' commands, in a scratch copy inside Stalemate's own VM, with test and build tools replaced by stand-ins. Programs that are installed, such as the BusyBox tools, `git`, `jq` and `bash`, run as they are. |
-
-### What you might change
-
-Nothing is required. These settings go under `stalemate:` in the copied file:
+Nothing is required. Stalemate finds your checks by itself, whichever layout you use. These settings go under `stalemate:` in the copied file:
 
 | Setting | Effect |
 |---|---|
@@ -116,6 +108,20 @@ Nothing is required. These settings go under `stalemate:` in the copied file:
 To accept one finding, put `# stalemate: ignore SM102` on its line or the line above, followed by your reason.
 
 A pull request can edit `.chainguard/stalemate.yaml` like any other file. Add `.chainguard/` to your `CODEOWNERS` file if a person should approve changes to your checks.
+
+## What it can reach
+
+| | |
+|---|---|
+| Network | None. The file has no `network` key. |
+| Credentials | None. It uses no identity and no stored secret. |
+| Packages | `python-3.13`, `py3.13-pyyaml`, `git`, `bash` and `jq` from Wolfi. |
+| Files it reads | `.chainguard/`, the output of `git ls-files` and the shell scripts your checks run. |
+| What it runs | Your checks' commands, in a scratch copy inside Stalemate's own VM, with test and build tools replaced by stand-ins. Programs that are installed, such as the BusyBox tools, `git`, `jq` and `bash`, run as they are. |
+
+## How I built it
+
+I built Stalemate with Kiro, a coding agent. It does not start from one of the example Checks. The rules come from the behaviour that the [configuration reference](https://www.chainguard.dev/docs/chainguard/checks/configuration) and the [identity guide](https://www.chainguard.dev/docs/chainguard/checks/identity-and-trust) describe. The layout of the check file follows the plug-and-play style of [erikaheidi/checks-examples](https://github.com/erikaheidi/checks-examples): one file, no network access and a quiet pass when there is nothing to look at.
 
 ## Rules
 
